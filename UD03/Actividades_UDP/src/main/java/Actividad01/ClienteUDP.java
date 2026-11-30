@@ -13,9 +13,12 @@ public class ClienteUDP {
         try {
             Jugador j = new Jugador(2);
             DatagramSocket socket = new DatagramSocket();
+
             String posicion = "PLAYER#"+j.getId()+"#"+j.getX()+"#"+j.getY();
+
             byte[] datos = posicion.getBytes(StandardCharsets.UTF_8);
             InetAddress ipservidor = InetAddress.getByName("localhost");
+
             DatagramPacket paquete =new DatagramPacket(
                     datos,
                     datos.length,

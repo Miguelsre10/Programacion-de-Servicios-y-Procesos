@@ -77,6 +77,8 @@ public class ServidorUDP {
                     j.setY(Integer.parseInt(datos[3]));
                 }*/
 
+
+                // Devolvemos los datos del resto de jugadores
                 byte[] datosEnvio = mensaje.getBytes(StandardCharsets.UTF_8);
                 System.out.println();
                 for (Jugador jugador : listaJugadores) {
