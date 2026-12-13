@@ -20,7 +20,9 @@ public class ServidorTCP {
             System.out.println("Cliente encontrado");
 
             //lectura de mensajes
-            BufferedReader entrada = new BufferedReader(new InputStreamReader(socketCliente.getInputStream()));
+            BufferedReader entrada = new BufferedReader(
+                    new InputStreamReader(socketCliente.getInputStream())
+            );
             String mensaje = entrada.readLine();
 
             //imprimimos mensaje enviado por el cliente
