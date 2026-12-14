@@ -1,27 +1,27 @@
 package Ejercicio05;
+
+import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
 
 public class ServidorTCP {
-    public static void main(String[] args) {
-        GestorReservas gestorReservas = new GestorReservas();
+    private static final int PUERTO = 5001; // el mismo que usa ClienteTCP
 
-        try {
-            ServerSocket servidor = new ServerSocket(5000);
-            System.out.println("Servidor iniciado");
+    public static void main(String[] args) {
+        // Un único gestor, compartido por todos los hilos
+        GestorReservas gestor = new GestorReservas();
+
+        try (ServerSocket servidor = new ServerSocket(PUERTO)) {
+            System.out.println("Servidor de reservas en el puerto " + PUERTO);
 
             while (true) {
                 System.out.println("Esperando conexion...");
                 Socket cliente = servidor.accept();
-
-                Thread hilo = new Thread( new ManejadorCliente(cliente, gestorReservas) );
-
-                hilo.start();
-                System.out.println("Conexion realizada");
+                System.out.println("Cliente conectado: " + cliente.getInetAddress().getHostAddress());
+                new Thread(new ManejadorCliente(cliente, gestor)).start();
             }
-
-        } catch (Exception e) {
-            System.err.println(e.getMessage());
+        } catch (IOException e) {
+            System.err.println("Error en el servidor: " + e.getMessage());
         }
     }
 }
