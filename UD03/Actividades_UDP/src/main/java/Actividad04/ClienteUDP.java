@@ -6,109 +6,93 @@ import java.nio.charset.StandardCharsets;
 import java.util.Scanner;
 
 public class ClienteUDP {
-    public static final String IP_SERVIDOR = "192.168.0.113";
+    // CAMBIO: localhost para probar primero en local (antes 192.168.0.113)
+    public static final String IP_SERVIDOR = "localhost";
     public static final int PUERTO_SERVIDOR = 5001;
+    // CAMBIO: tiempo máximo de espera de una respuesta
+    public static final int TIMEOUT_MS = 3000;
 
     public static void main(String[] args) {
-        //Random r = new Random();
+        // CAMBIO: puerto automático (antes 5001, que es el del servidor)
+        try (DatagramSocket socket = new DatagramSocket();
+             Scanner sc = new Scanner(System.in)) {
 
-        Scanner sc = new Scanner(System.in);
-
-        try {
-            int opcion;
-            String valor_respuesta;
-            String id_sensor;
-            DatagramSocket socket = new DatagramSocket(5001);
-
+            InetAddress servidor = InetAddress.getByName(IP_SERVIDOR);
+            // CAMBIO: el cliente ya no se queda bloqueado si no hay respuesta
+            socket.setSoTimeout(TIMEOUT_MS);
+            String opcion;
 
             do {
                 System.out.println("\n===== MENU PRINCIPAL =====");
                 System.out.println("1. Último valor");
                 System.out.println("2. Media");
-                System.out.println("3. Minima");
-                System.out.println("4. Maxima");
+                System.out.println("3. Mínima");
+                System.out.println("4. Máxima");
                 System.out.println("0. Cerrar");
-                System.out.print("Selecciona una opcion: ");
+                System.out.print("Selecciona una opción: ");
 
-                opcion = sc.nextInt();
-                sc.nextLine();
+                // CAMBIO: se lee como texto para que una letra no rompa el programa
+                opcion = sc.nextLine().trim();
 
                 switch (opcion) {
-                    case 0:
-                        System.out.println("Cerrando aplicacion");
+                    case "0":
+                        System.out.println("Cerrando aplicación");
                         break;
-
-                    case 1:
-                        id_sensor = getID(sc);
-                        valor_respuesta = getValue("STATUS#" + id_sensor , socket);
-                        System.out.println("Sensor " + id_sensor);
-                        System.out.println("Ultimo registro: " + valor_respuesta.split("#")[1]);
+                    case "1":
+                        // CAMBIO: cada opción envía su comando (antes todas enviaban STATUS)
+                        // y el código repetido está en consultar()
+                        consultar("STATUS", "Último registro", sc, socket, servidor);
                         break;
-
-                    case 2:
-                        id_sensor = getID(sc);
-                        valor_respuesta = getValue("STATUS#" + id_sensor , socket);
-                        System.out.println("Sensor " + id_sensor);
-                        System.out.println("Media: " + valor_respuesta.split("#")[1]);
+                    case "2":
+                        consultar("MED", "Media", sc, socket, servidor);
                         break;
-
-                    case 3:
-                        id_sensor = getID(sc);
-                        valor_respuesta = getValue("STATUS#" + id_sensor , socket);
-                        System.out.println("Sensor " + id_sensor);
-                        System.out.println("Minima: " + valor_respuesta.split("#")[1]);
+                    case "3":
+                        consultar("MIN", "Mínima", sc, socket, servidor);
                         break;
-
-                    case 4:
-                        id_sensor = getID(sc);
-                        valor_respuesta = getValue("STATUS#" + id_sensor , socket);
-                        System.out.println("Sensor " + id_sensor);
-                        System.out.println("Maxima: " + valor_respuesta.split("#")[1]);
+                    case "4":
+                        consultar("MAX", "Máxima", sc, socket, servidor);
                         break;
-
                     default:
-                        System.out.println("Opcion no valida. Intentalo de nuevo.");
+                        System.out.println("Opción no válida. Inténtalo de nuevo.");
                 }
-
-            } while (opcion != 0);
+            } while (!opcion.equals("0"));
 
         } catch (IOException e) {
-            throw new RuntimeException(e);
+            System.err.println("Error en el cliente: " + e.getMessage());
+        }
+    }
+
+    private static void consultar(String comando, String etiqueta, Scanner sc,
+                                  DatagramSocket socket, InetAddress servidor) throws IOException {
+        System.out.print("Introduce el ID del sensor: ");
+        // CAMBIO: el ID es texto, así admite valores como SENSOR2
+        String id = sc.nextLine().trim();
+
+        byte[] envio = (comando + "#" + id).getBytes(StandardCharsets.UTF_8);
+        socket.send(new DatagramPacket(envio, envio.length, servidor, PUERTO_SERVIDOR));
+
+        // CAMBIO: buffer de 1024 bytes (antes tenía el tamaño de la consulta
+        // y la respuesta podía llegar cortada)
+        byte[] buffer = new byte[1024];
+        DatagramPacket respuesta = new DatagramPacket(buffer, buffer.length);
+        try {
+            // CAMBIO: se avisa si el servidor no responde a tiempo
+            socket.receive(respuesta);
+        } catch (SocketTimeoutException e) {
+            System.out.println("El servidor no responde");
+            return;
         }
 
-        sc.close();
-    }
+        String mensaje = new String(respuesta.getData(), 0, respuesta.getLength(),
+                StandardCharsets.UTF_8);
+        String[] partes = mensaje.split("#");
 
-    private static String getValue(String query, DatagramSocket socket) throws IOException {
-
-        //enviamos peticion al servidor
-        byte[] envio = query.getBytes(StandardCharsets.UTF_8);
-        DatagramPacket paquete_envio = new DatagramPacket(
-                envio,
-                envio.length,
-                InetAddress.getByName(IP_SERVIDOR),
-                PUERTO_SERVIDOR
-        );
-        socket.send(paquete_envio);
-
-        //recogemos valor del servidor
-        byte[] respuesta = query.getBytes(StandardCharsets.UTF_8);
-        DatagramPacket paquete_respuesta = new DatagramPacket(
-                respuesta,
-                respuesta.length
-        );
-
-        socket.receive(paquete_respuesta);
-
-        String mensaje = new String(paquete_respuesta.getData(), 0, paquete_respuesta.getLength(), StandardCharsets.UTF_8);
-        return mensaje;
-    }
-
-    // pedimos al usuario el id del sensor del que queremos recibir datos
-    private static String getID(Scanner sc) throws UnknownHostException {
-        System.out.print("Introduce el Id del sensor: ");
-        int id  = sc.nextInt();
-        sc.nextLine();
-        return ""+id;
+        // CAMBIO: se comprueba la respuesta antes de usar partes[1]
+        if (partes.length == 2 && partes[0].equals("VAL")) {
+            System.out.println("Sensor " + id);
+            System.out.println(etiqueta + ": " + partes[1]);
+        } else {
+            System.out.println("Respuesta del servidor: " + mensaje);
+        }
     }
 }

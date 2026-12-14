@@ -4,78 +4,67 @@ import java.io.IOException;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.Locale;
 
 public class ServidorUDP {
+    public static final int PUERTO = 5001;
+
     public static void main(String[] args) {
-        try {
-            //iniciamos las listas
-            HashMap<String, String> tablaDNS = new HashMap<>();
-            LlenarTablasDNS(tablaDNS);
+        // Se rellena antes de crear los hilos y después solo se lee
+        HashMap<String, String> tablaDNS = new HashMap<>();
+        llenarTablaDNS(tablaDNS);
 
-            //crear socket
-            DatagramSocket socket = new DatagramSocket(5001);
+        try (DatagramSocket socket = new DatagramSocket(PUERTO)) {
+            System.out.println("Servidor DNS escuchando en el puerto " + PUERTO);
 
-            while(true){
-                //recibimos el paquete
+            while (true) {
+                // Buffer y paquete nuevos en cada vuelta: cada hilo tiene los suyos
                 byte[] buffer = new byte[1024];
                 DatagramPacket consulta = new DatagramPacket(buffer, buffer.length);
-
                 socket.receive(consulta);
 
-                System.out.println("recibido");
-
-                //abrimos hilo
-                Thread procesoDNS = new Thread(() -> {
-
-                try {
-                    String mensaje = new String(
-                            consulta.getData(),
-                            0,
-                            consulta.getLength(),
-                            StandardCharsets.UTF_8
-                    );
-
-                    InetAddress ip_envio = consulta.getAddress();
-                    //int puerto = consulta.getPort();
-
-                    String dominio = mensaje.split("#")[1];
-
-                    //resolvemos la ip
-                    String ip="";
-                    if( (ip = tablaDNS.get(dominio))  != null ){
-                        ip = "IP#" + ip;
-                    }
-                    else {
-                        ip = "NOT_FOUND";
-                    }
-                    //respuesta generada
-                    System.out.println();
-
-                    byte[] datosEnvio = ip.getBytes(StandardCharsets.UTF_8);
-                    DatagramPacket envio = new DatagramPacket(
-                            datosEnvio,
-                            datosEnvio.length,
-                            InetAddress.getByName(ip_envio.toString().replace("/", "")),
-                            5001
-                    );
-                    socket.send(envio);
-                } catch (IOException e) {
-                    throw new RuntimeException(e);
-                }
-
-                });
-                procesoDNS.start();
+                new Thread(() -> atenderConsulta(socket, consulta, tablaDNS)).start();
             }
-
-
-        } catch (SocketException e) {
-            throw new RuntimeException(e);
         } catch (IOException e) {
-            throw new RuntimeException(e);
+            System.err.println("Error en el servidor: " + e.getMessage());
         }
     }
 
-    private static void LlenarTablasDNS(HashMap<String, String> tablaDNS) {
+    private static void atenderConsulta(DatagramSocket socket, DatagramPacket consulta,
+                                        HashMap<String, String> tablaDNS) {
+        String mensaje = new String(consulta.getData(), 0, consulta.getLength(),
+                StandardCharsets.UTF_8);
+        System.out.println("Recibido de " + consulta.getAddress().getHostAddress()
+                + ":" + consulta.getPort() + " -> " + mensaje);
+
+        String respuesta = procesar(mensaje, tablaDNS);
+
+        byte[] datos = respuesta.getBytes(StandardCharsets.UTF_8);
+        // Se responde a la IP y al puerto de quien ha enviado la consulta
+        DatagramPacket envio = new DatagramPacket(datos, datos.length,
+                consulta.getAddress(), consulta.getPort());
+        try {
+            socket.send(envio);
+            System.out.println("Enviado -> " + respuesta);
+        } catch (IOException e) {
+            System.err.println("No se pudo responder: " + e.getMessage());
+        }
+    }
+
+    private static String procesar(String mensaje, HashMap<String, String> tablaDNS) {
+        String[] partes = mensaje.split("#");
+        if (partes.length != 2 || !partes[0].equals("RESOLVE")) {
+            return "ERROR#FORMATO_INCORRECTO";
+        }
+
+        // Los nombres de dominio no distinguen mayúsculas de minúsculas
+        String dominio = partes[1].trim().toLowerCase(Locale.ROOT);
+        String ip = tablaDNS.get(dominio);
+
+        return (ip != null) ? "IP#" + ip : "NOT_FOUND";
+    }
+
+    private static void llenarTablaDNS(HashMap<String, String> tablaDNS) {
         tablaDNS.put("www.google.com", "142.250.184.14");
         tablaDNS.put("www.youtube.com", "142.250.185.78");
         tablaDNS.put("www.facebook.com", "157.240.241.35");
